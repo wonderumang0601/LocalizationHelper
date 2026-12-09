@@ -25,6 +25,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+VERSION = "1.3"
+LATEST = "https://raw.githubusercontent.com/wonderumang0601/LocalizationHelper/main/translate.py"
 SOURCE_LANG = "auto"
 
 # Pieces that must never be translated: format args, escapes, tags, {placeholders}
@@ -159,8 +161,29 @@ def main():
     ap.add_argument("--res", help="path to the res folder (default: found automatically)")
     ap.add_argument("--from", dest="source", default="auto", help="source language code (default: auto-detect)")
     ap.add_argument("--force", action="store_true", help="re-translate strings that already exist")
+    ap.add_argument("--update", action="store_true", help="download the newest version of this script")
     args = ap.parse_args()
     SOURCE_LANG = args.source
+
+    print("LocalizationHelper %s" % VERSION)
+    try:  # an old copy of this script is the usual cause of problems, so say when there is a newer one
+        with urllib.request.urlopen(LATEST, timeout=5) as r:
+            code = r.read().decode("utf-8")
+        newest = re.search(r'^VERSION = "([\d.]+)"', code, re.M).group(1)
+        outdated = [int(n) for n in newest.split(".")] > [int(n) for n in VERSION.split(".")]
+    except Exception as e:
+        if args.update:
+            sys.exit("Could not download the newest version: %s" % e)
+        outdated = False  # offline or GitHub unreachable: carry on with this copy
+    if args.update:
+        if outdated:
+            compile(code, "translate.py", "exec")  # refuse to install a broken download
+            with open(os.path.abspath(__file__), "w", encoding="utf-8", newline="\n") as f:
+                f.write(code)
+        print("Updated to version %s." % newest if outdated else "You already have the newest version.")
+        return
+    if outdated:
+        print("Version %s is available. Update with:  python translate.py --update" % newest)
 
     res = find_res(args.res)
     with open(os.path.join(res, "values", "strings.xml"), encoding="utf-8-sig") as f:
@@ -235,8 +258,14 @@ def main():
                 dest = dest[:end] + "    " + new + "\n" + dest[end:]
             done += 1
         if done:
-            with open(path, "w", encoding="utf-8", newline="") as f:
+            try:
+                ET.fromstring(dest.encode("utf-8"))  # never save a file that would break the build
+            except ET.ParseError as e:
+                show("not saved, file left as it was: result is not valid XML (%s)" % e, end="\n")
+                continue
+            with open(path + ".tmp", "w", encoding="utf-8", newline="") as f:
                 f.write(dest)
+            os.replace(path + ".tmp", path)  # swap in one step, so Ctrl+C can't leave a half-written file
         total += done
         show(("%d translated%s" % (done, ", %d skipped" % failed if failed else "")) if todo
              else "already up to date", end="\n")

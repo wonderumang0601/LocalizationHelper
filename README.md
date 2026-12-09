@@ -69,6 +69,11 @@ python translate.py
 python translate.py --force
 ```
 
+**Update the script.** It tells you at the start when a newer version exists:
+```
+python translate.py --update
+```
+
 **Other options:**
 ```
 python translate.py --res mymodule/src/main/res   # use a different module (found automatically if there is only one)
@@ -108,6 +113,8 @@ Folders that aren't languages, such as `values-night`, `values-v21` and `values-
 ## Good to know
 
 - **Check the translations.** This is machine translation from Google Translate's free web endpoint. A short word without context can come out wrong, so have a native speaker review your important screens.
+- **Your files are protected.** Each translated file is checked to be valid XML before it is saved, and saved in one step. If something goes wrong, or you press Ctrl+C, the existing file stays as it was.
+- **Old error message?** If you see "wait a few minutes and run again" and no `[1/5]` counter, you have an old copy of the script. Download it again with the command in **Setup**.
 - **Commit first.** Commit your project to git before running it, so you can review and undo the changes.
 - **Rate limits are handled for you.** If Google is busy, the script switches to a second endpoint. If both are busy, it prints "Google is busy, retrying in 30 seconds..." and continues by itself. Just leave it running. If it still fails after about 8 minutes of retries, run the same command again later; languages that finished are not redone.
 - **"python is not recognized"** on Windows means Python isn't installed or isn't on PATH. Reinstall it with **"Add python.exe to PATH"** ticked, then restart Android Studio. You can also try `py translate.py`.
