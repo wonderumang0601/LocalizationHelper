@@ -7,7 +7,8 @@ It reads `res/values/strings.xml` and writes a translated `res/values-XX/strings
 - **Free.** You don't need an API key or an account.
 - **One file.** It works on Windows, Mac and Linux.
 - **Safe to rerun.** It only adds missing strings and never touches translations you already have.
-- **Keeps placeholders.** `%s`, `%1$d`, `\n`, `\'`, `<b>` tags and `{name}` stay exactly as they are.
+- **Keeps placeholders.** `%s`, `%1$d`, `\n`, `<b>` tags and `{name}` are never changed, and are moved to the right place in the translated sentence.
+- **Fast.** About 700 strings take roughly 20 seconds per language.
 - **Supports** `<string>`, `<string-array>` and `<plurals>`.
 - **Skips** `translatable="false"` strings and `@string/...` references.
 
@@ -100,9 +101,9 @@ Folders that aren't languages, such as `values-night`, `values-v21` and `values-
 
 ## Good to know
 
-- **Check the translations.** This is machine translation from Google Translate's free web endpoint. A short word without context can come out wrong (for example, "Tap" can become a water tap), so have a native speaker review your important screens.
+- **Check the translations.** This is machine translation from Google Translate's free web endpoint. A short word without context can come out wrong, so have a native speaker review your important screens.
 - **Commit first.** Commit your project to git before running it, so you can review and undo the changes.
-- **"HTTP Error 429: Too Many Requests"** means Google is temporarily limiting you. Wait a few minutes and run the same command again. It continues where it stopped.
+- **Rate limits are handled for you.** If Google is busy, the script switches to a second endpoint. If both are busy, it prints "Google is busy, retrying in 30 seconds..." and continues by itself. Just leave it running. If it still fails after about 8 minutes of retries, run the same command again later; languages that finished are not redone.
 - **"python is not recognized"** on Windows means Python isn't installed or isn't on PATH. Reinstall it with **"Add python.exe to PATH"** ticked, then restart Android Studio. You can also try `py translate.py`.
 - **"CERTIFICATE_VERIFY_FAILED"** on Mac means Python's certificates aren't installed. Run *Install Certificates.command* from your `Applications/Python 3.x` folder.
 - **Comments aren't copied.** XML comments in `values/strings.xml` aren't copied to the translated files.

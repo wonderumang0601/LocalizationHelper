@@ -20,6 +20,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -37,20 +38,45 @@ ITEM = re.compile(r"(<item\b[^>]*>)(.*?)(</item\s*>)", re.S)
 NAME = re.compile(r'\bname\s*=\s*"([^"]+)"')
 
 
+def _get_json(url, text, to):
+    req = urllib.request.Request(url % (SOURCE_LANG, to, urllib.parse.quote(text)),
+                                 headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _google_a(text, to):
+    data = _get_json("https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=%s&tl=%s&q=%s", text, to)
+    return "".join(part[0] for part in data[0] if part[0])
+
+
+def _google_b(text, to):
+    data = _get_json("https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=%s&tl=%s&q=%s", text, to)
+    return data[0][0] if isinstance(data[0], list) else data[0]
+
+
+# shortcut: Google Translate's free public endpoints (no key), rate-limited separately; for heavy use
+# switch to the official Cloud Translation API.
+PROVIDERS = [_google_a, _google_b]
+
+
 def translate_text(text, to):
-    # shortcut: Google Translate's free public endpoint (no key); if it rate-limits you, wait and rerun.
-    url = ("https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=%s&tl=%s&q=%s"
-           % (SOURCE_LANG, to, urllib.parse.quote(text)))
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    for attempt in range(1, 5):
-        try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                data = json.loads(r.read().decode("utf-8"))
-            return "".join(part[0] for part in data[0] if part[0])
-        except Exception:
-            if attempt == 4:
-                raise
-            time.sleep(5 * attempt)
+    """Try each endpoint; if all are rate-limited, wait and retry on its own (about 8 minutes in total)."""
+    for wait in (0, 30, 60, 120, 240):
+        if wait:
+            print("\n  Google is busy, retrying in %d seconds..." % wait, end=" ", flush=True)
+            time.sleep(wait)
+        for provider in list(PROVIDERS):
+            try:
+                result = provider(text, to)
+                time.sleep(0.3)  # stay gentle so we don't get rate-limited in the first place
+                return result
+            except Exception as e:
+                error = e
+                PROVIDERS.append(PROVIDERS.pop(0))  # start with the other endpoint next time
+        if not isinstance(error, urllib.error.HTTPError):
+            break  # no internet etc: waiting won't help
+    raise error
 
 
 def translate_many(texts, to, translate=translate_text):
@@ -71,19 +97,28 @@ def translate_many(texts, to, translate=translate_text):
 
 def translate_xml(content, to, translate=translate_text):
     """Translate the inner XML of one <string>/<item>, leaving protected pieces as they are."""
-    parts = KEEP.split(content)
-    out = []
-    for i, p in enumerate(parts):
-        if i % 2 or not re.search(r"[^\W\d_]", p):  # odd index = protected piece; skip text without letters
-            out.append(p)
-            continue
-        lead, core, trail = re.match(r"^(\s*)(.*?)(\s*)$", p, re.S).groups()
-        plain = re.sub(r"\s+", " ", re.sub(r"\\(['\"])", r"\1", html.unescape(core)))
-        t = translate(plain, to)
+    lead, core, trail = re.match(r"^(\s*)(.*?)(\s*)$", content, re.S).groups()
+    parts = KEEP.split(core)  # odd index = protected piece
+    if not any(re.search(r"[^\W\d_]", p) for p in parts[::2]):
+        return content  # no letters: nothing to translate
+
+    def plain(t):  # XML/Android escaped -> normal text
+        return re.sub(r"\s+", " ", re.sub(r"\\(['\"])", r"\1", html.unescape(t)))
+
+    def escaped(t):  # normal text -> XML/Android escaped
         t = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        t = re.sub(r"(['\"])", r"\\\1", t)
-        out.append(lead + t + trail)
-    return "".join(out)
+        return re.sub(r"(['\"])", r"\\\1", t)
+
+    # Send the whole sentence with {1} {3}... standing in for the protected pieces,
+    # so the translator can move them to where they belong in the target language.
+    sent = "".join("{%d}" % i if i % 2 else plain(p) for i, p in enumerate(parts))
+    got = re.split(r"\{(\d+)\}", translate(sent, to))
+    if sorted(got[1::2], key=int) == [str(i) for i in range(1, len(parts), 2)]:
+        out = [parts[int(p)] if i % 2 else escaped(p) for i, p in enumerate(got)]
+    else:  # a marker got lost or duplicated: translate the text pieces one by one instead
+        out = [p if i % 2 or not re.search(r"[^\W\d_]", p) else escaped(translate(plain(p), to))
+               for i, p in enumerate(parts)]
+    return lead + "".join(out) + trail
 
 
 def translate_element(tag, attrs, body, to, translate=translate_text):
@@ -176,7 +211,7 @@ def main():
         done = failed = 0
         for name, tag, attrs, body in todo:
             try:
-                new = translate_element(tag, attrs, body, to, lambda t, _: translated[t])
+                new = translate_element(tag, attrs, body, to, lambda t, _: translated.get(t) or translate_text(t, to))
             except Exception as e:
                 print("\n  skipped '%s': %s" % (name, e), end="")
                 failed += 1

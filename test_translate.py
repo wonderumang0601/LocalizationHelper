@@ -8,14 +8,30 @@ fake = lambda text, to: "[" + text + "]"  # stands in for Google so we can see e
 
 class TranslateTest(unittest.TestCase):
     def test_placeholders_kept(self):
-        self.assertEqual(translate_xml("Hello %1$s, you have %d new", "fr", fake), "[Hello] %1$s[, you have] %d [new]")
+        self.assertEqual(translate_xml("Hello %1$s, you have %d new", "fr", fake), "[Hello %1$s, you have %d new]")
+
+    def test_placeholders_can_move(self):
+        sent = []
+        move = lambda t, to: sent.append(t) or "{3} avant {1}"
+        self.assertEqual(translate_xml("a %s b %d", "fr", move), "%d avant %s")
+        self.assertEqual(sent, ["a {1} b {3}"])
+
+    def test_lost_marker_falls_back_to_pieces(self):
+        lossy = lambda t, to: "oops" if "{" in t else "[" + t + "]"
+        self.assertEqual(translate_xml("Hi %s there", "fr", lossy), "[Hi ]%s[ there]")
 
     def test_escapes_and_tags(self):
         self.assertEqual(translate_xml("Don\\'t\\nstop <b>now</b> &amp; go", "fr", fake),
-                         "[Don\\'t]\\n[stop] <b>[now]</b> [&amp; go]")
+                         "[Don\\'t\\nstop <b>now</b> &amp; go]")
+
+    def test_quotes_around_placeholder_escaped(self):
+        self.assertEqual(translate_xml('the keyword "%s"?', "fr", lambda t, to: t), 'the keyword \\"%s\\"?')
 
     def test_output_is_escaped(self):
         self.assertEqual(translate_xml("x", "fr", lambda t, to: "l'a & <b>"), "l\\'a &amp; &lt;b&gt;")
+
+    def test_no_letters_untouched(self):
+        self.assertEqual(translate_xml(" %1$d / %2$d ", "fr", fake), " %1$d / %2$d ")
 
     def test_reference_and_tools_attr(self):
         self.assertEqual(translate_element("string", ' name="a" tools:ignore="X"', "@string/b", "fr", fake),
