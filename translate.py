@@ -64,7 +64,7 @@ def translate_text(text, to):
     """Try each endpoint; if all are rate-limited, wait and retry on its own (about 8 minutes in total)."""
     for wait in (0, 30, 60, 120, 240):
         if wait:
-            print("\n  Google is busy, retrying in %d seconds..." % wait, end=" ", flush=True)
+            print("\n  Google is busy, retrying in %d seconds..." % wait, flush=True)
             time.sleep(wait)
         for provider in list(PROVIDERS):
             try:
@@ -79,7 +79,7 @@ def translate_text(text, to):
     raise error
 
 
-def translate_many(texts, to, translate=translate_text):
+def translate_many(texts, to, translate=translate_text, progress=None):
     """Translate many short texts in few requests: one text per line, ~1500 chars per request."""
     done, batch = {}, []
     for t in list(texts) + [None]:
@@ -90,6 +90,8 @@ def translate_many(texts, to, translate=translate_text):
             else:  # Google merged or split lines: fall back to one request per text
                 done.update((b, translate(b, to)) for b in batch)
             batch = []
+            if progress:
+                progress(len(done), len(texts))
         if t is not None:
             batch.append(t)
     return done
@@ -173,7 +175,8 @@ def main():
     dirs = sorted(d for d in os.listdir(res) if LANG_DIR.match(d) and os.path.isdir(os.path.join(res, d)))
     if not dirs:
         print("No language folders yet. Add some, e.g.:  python translate.py hi fr de")
-    for d in dirs:
+    total = 0
+    for number, d in enumerate(dirs, 1):
         lang, region = LANG_DIR.match(d).groups()
         to = ANDROID_TO_GOOGLE.get(lang, lang) + ("-" + region if region else "")
         path = os.path.join(res, d, "strings.xml")
@@ -186,7 +189,16 @@ def main():
         existing = {NAME.search(m.group(2)).group(1): m.group(0)
                     for m in ELEMENT.finditer(COMMENT.sub("", dest)) if NAME.search(m.group(2))}
 
-        print("%s (%s)..." % (d, to), end=" ", flush=True)
+        label = "[%d/%d] %s (%s)" % (number, len(dirs), d, to)
+
+        def show(status, end=""):  # redraw this language's line in place
+            print("\r%-28s %s          " % (label, status), end=end, flush=True)
+
+        def bar(n, of):  # plain ASCII so it prints in every terminal
+            filled = 20 * n // of
+            show("[%s%s] %3d%%" % ("#" * filled, "-" * (20 - filled), 100 * n // of))
+
+        show("starting...")
         todo = []
         for m in ELEMENT.finditer(source):
             tag, attrs, body = m.groups()
@@ -203,9 +215,9 @@ def main():
             except Exception:
                 pass  # reported in pass 2
         try:
-            translated = translate_many(sorted(texts), to)
+            translated = translate_many(sorted(texts), to, progress=bar)
         except Exception as e:
-            print("failed: %s (wait a few minutes and run again)" % e)
+            show("failed: %s (run the same command again later)" % e, end="\n")
             continue
 
         done = failed = 0
@@ -213,7 +225,7 @@ def main():
             try:
                 new = translate_element(tag, attrs, body, to, lambda t, _: translated.get(t) or translate_text(t, to))
             except Exception as e:
-                print("\n  skipped '%s': %s" % (name, e), end="")
+                print("\r  skipped '%s': %s%s" % (name, e, " " * 30))
                 failed += 1
                 continue
             if name in existing:
@@ -225,8 +237,10 @@ def main():
         if done:
             with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write(dest)
-        print("%d translated%s" % (done, ", %d skipped" % failed if failed else ""))
-    print("Done.")
+        total += done
+        show(("%d translated%s" % (done, ", %d skipped" % failed if failed else "")) if todo
+             else "already up to date", end="\n")
+    print("Done. %d strings translated in %d languages." % (total, len(dirs)))
 
 
 if __name__ == "__main__":

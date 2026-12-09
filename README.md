@@ -75,11 +75,17 @@ python translate.py --res mymodule/src/main/res   # use a different module (foun
 python translate.py --from en                     # set the source language (default: auto-detect)
 ```
 
-Example output:
+While it runs, you see which language it is on and a progress bar:
 ```
-values-fr (fr)... 412 translated
-values-hi (hi)... 412 translated
-Done.
+[1/3] values-de (de)         706 translated
+[2/3] values-fr (fr)         [#########-----------]  45%
+```
+When it finishes:
+```
+[1/3] values-de (de)         706 translated
+[2/3] values-fr (fr)         706 translated
+[3/3] values-hi (hi)         already up to date
+Done. 1412 strings translated in 3 languages.
 ```
 
 ## Language codes
